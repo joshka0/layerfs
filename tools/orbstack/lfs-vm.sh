@@ -86,7 +86,8 @@
 # (turtlr, infra-kit; Debian's 15), ffmpeg (dearday, praze-landing), and
 # chromium, fonts-noto-core and xvfb for browser tests (jev-hand, effect-folio,
 # pilotprospector, praze-landing). ripgrep, jq and fd-find (as `fd`) are
-# the search tools agents expect.
+# the search tools agents expect. bubblewrap, zsh, and pinned /usr/local/bin/ast-grep
+# provide the Linux fork sandbox prerequisites for `codemode`.
 # Upstream Git goes to /usr/local (git-install.sh, built once and kept on
 # the data volume): memoryd needs Git 2.42 or later, and bookworm has 2.39.
 # libpcre2 and libexpat are its build and run dependencies.
@@ -257,8 +258,19 @@ DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends ip
 DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends procps build-essential \
   sqlite3 python3-venv postgresql-client ffmpeg chromium fonts-noto-core xvfb >/dev/null
 DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends socat >/dev/null
-DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends ripgrep jq fd-find >/dev/null
+DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends ripgrep jq fd-find bubblewrap zsh >/dev/null
 ln -sfn /usr/bin/fdfind /usr/local/bin/fd
+# ast-grep in /usr/local/bin so codemode's bubblewrap fork sandbox can execute it.
+ast_grep_version=0.51.2
+ast_grep_sha256=c3ab2bd43959db28621dc1551c13ea5fe5db4c1fc7b18086dade6b65042c78d0
+ast_grep_tmp=$(mktemp -d)
+curl -fsSL -o "$ast_grep_tmp/ast-grep.zip" \
+  "https://github.com/ast-grep/ast-grep/releases/download/$ast_grep_version/app-aarch64-unknown-linux-gnu.zip"
+[ "$(sha256sum "$ast_grep_tmp/ast-grep.zip" | awk '{ print $1 }')" = "$ast_grep_sha256" ] \
+  || { rm -rf "$ast_grep_tmp"; echo "lfs-vm: ast-grep $ast_grep_version digest mismatch" >&2; exit 1; }
+unzip -q -o "$ast_grep_tmp/ast-grep.zip" ast-grep -d "$ast_grep_tmp"
+install -m 0755 "$ast_grep_tmp/ast-grep" /usr/local/bin/ast-grep
+rm -rf "$ast_grep_tmp"
 # Rootless Docker from Docker's Debian repository, its key checked by
 # fingerprint, at versions two weeks old or more.
 install -m 0755 -d /etc/apt/keyrings
