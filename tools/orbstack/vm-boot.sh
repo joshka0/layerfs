@@ -25,9 +25,9 @@ apply() {
       $tool -A OUTPUT -m owner --uid-owner 501 -o lo -j ACCEPT
       $tool -A OUTPUT -m owner --uid-owner 501 -m conntrack --ctstate ESTABLISHED -j ACCEPT
     done
-    # The Mac av-proxy, from lfs-proxy-apply.sh; a new workbench has none until that runs.
+    # The Mac/host av-proxy, from lfs-proxy-apply.sh or lfs-dev.sh; a new workbench has none until that runs.
     [ -z "${PROXY_IP:-}" ] || iptables -A OUTPUT -m owner --uid-owner 501 -d "$PROXY_IP" -p tcp --dport "$PROXY_PORT" -j ACCEPT
-    iptables -A OUTPUT -m owner --uid-owner 501 -d "$GATEWAY" -p tcp --dport "$BRIDGE_PORT" -j ACCEPT
+    [ -z "${GATEWAY:-}" ] || iptables -A OUTPUT -m owner --uid-owner 501 -d "$GATEWAY" -p tcp --dport "$BRIDGE_PORT" -j ACCEPT
     if [ "${EGRESS:-}" = gateway ]; then
       gateway_egress
     else
@@ -138,13 +138,20 @@ agent_docker() {
 }
 
 # The shared services (services.compose.yml) are sibling containers of
-# OrbStack. Forward each to loopback (SERVICE_FORWARDS).
+# Docker/OrbStack. Forward each to loopback (SERVICE_FORWARDS). On a Linux
+# Docker host (lfs-dev), PROXY_UNIX_SOCK also bridges the host's loopback
+# av-proxy into container loopback without opening a network port.
 services() {
-  for forward in $SERVICE_FORWARDS; do
+  for forward in ${SERVICE_FORWARDS:-}; do
     port=${forward%%:*}
     pgrep -f "socat TCP-LISTEN:$port," >/dev/null && continue
     socat "TCP-LISTEN:$port,bind=127.0.0.1,fork,reuseaddr" "TCP:${forward#*:}" >/dev/null 2>&1 &
   done
+  if [ -n "${PROXY_UNIX_SOCK:-}" ] && [ -n "${PROXY_PORT:-}" ]; then
+    if ! pgrep -f "socat TCP-LISTEN:$PROXY_PORT," >/dev/null; then
+      socat "TCP-LISTEN:$PROXY_PORT,bind=127.0.0.1,fork,reuseaddr" "UNIX-CONNECT:$PROXY_UNIX_SOCK" >/dev/null 2>&1 &
+    fi
+  fi
 }
 
 case "${1:-}" in

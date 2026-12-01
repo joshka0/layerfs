@@ -1,0 +1,25 @@
+# Shared local services of a Linux Docker workbench on dev (e.g. lfs-dev).
+# Runs on Docker network ${LFS_DEV_NET:-lfs-dev} with persistent data under
+# ${LFS_DEV_ROOT:-/mnt/ssd/lfs-dev}/services and zero host ports exposed.
+# vm-boot.sh forwards each port to the workbench's 127.0.0.1 with socat.
+name: ${LFS_DEV_NET:-lfs-dev}-services
+services:
+  postgres:
+    ports: !reset []
+    networks: [workbench]
+    volumes: !override
+      - "${LFS_DEV_ROOT:-/mnt/ssd/lfs-dev}/services/postgres:/var/lib/postgresql"
+  redis:
+    ports: !reset []
+    networks: [workbench]
+    volumes: !override
+      - "${LFS_DEV_ROOT:-/mnt/ssd/lfs-dev}/services/redis:/data"
+  rustfs:
+    ports: !reset []
+    networks: [workbench]
+    volumes: !override
+      - "${LFS_DEV_ROOT:-/mnt/ssd/lfs-dev}/services/rustfs:/data"
+networks:
+  workbench:
+    name: ${LFS_DEV_NET:-lfs-dev}
+    external: true
