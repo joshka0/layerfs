@@ -97,10 +97,14 @@ chmod 600 "$root/vault-name"
 # Unpack pinned LayerFS bundle (bundle/, sdk/, tools/lfs.mjs) and stage host tools beside it.
 stage=$(mktemp -d "$root/opt/.layerfs.XXXXXX")
 tar -xf "$bundle_tar" -C "$stage"
-mkdir -p "$stage/tools"
-for f in vm-boot.sh git-install.sh lfs-proxy-env.sh seccomp.json services.compose.yml services.dev.yml; do
+mkdir -p "$stage/tools" "$stage/sdk"
+for f in lfs.mjs vm-boot.sh git-install.sh lfs-proxy-env.sh seccomp.json services.compose.yml services.dev.yml; do
   cp -f "$here/$f" "$stage/tools/$f"
 done
+if [ -d "$here/../../sdk/js/operator" ]; then
+  rm -rf "$stage/sdk/operator"
+  cp -R "$here/../../sdk/js/operator" "$stage/sdk/operator"
+fi
 chmod 755 "$stage/tools/vm-boot.sh" "$stage/tools/git-install.sh" "$stage/tools/lfs-proxy-env.sh"
 rm -rf "$root/opt/layerfs.old"
 [ ! -d "$root/opt/layerfs" ] || mv "$root/opt/layerfs" "$root/opt/layerfs.old"
