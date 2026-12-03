@@ -1,7 +1,7 @@
 #!/bin/sh
 # Writes seccomp.json, the seccomp profile of the workbench lfs-orb (lfs-vm.sh):
 # Docker's default profile (moby/profiles seccomp v0.2.3, as Docker 29.8 ships it)
-# plus what rootless Docker inside the workbench needs (ADR 0005): the
+# plus what rootless Docker inside the workbench needs: the
 # keyring calls, which runc and crun use to start a container, and pivot_root
 # for holders of CAP_SYS_ADMIN, which the workbench has.
 #   tools/orbstack/seccomp.sh

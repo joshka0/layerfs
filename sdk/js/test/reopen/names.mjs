@@ -1,6 +1,6 @@
 // The names phase (see main.mjs): names with a backslash, written by the
 // independent test author from the operator's contract sentence of
-// 2026-11-14 (ADR docs/adr/0006-backslash-in-names.md), before reading the
+// 2026-11-14 (a name may hold `\`; non-UTF-8 stays refused), before reading the
 // fix or its tests:
 //   N1. A lookup or stat of a missing `a\b` answers EINVAL, not ENOENT.
 //   N2. mkdir, create or rename to a name with a backslash is refused, or the

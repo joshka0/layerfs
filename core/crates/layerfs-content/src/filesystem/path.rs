@@ -6,8 +6,10 @@
 //! components. Ordering is byte order, which is what the sorted tree engine
 //! requires and what the reference uses.
 //!
-//! decided: a name may hold `\`, as on Linux; non-UTF-8 names stay refused
-//! (docs/adr/0006-backslash-in-names.md, 2026-11-14).
+//! decided: a name may hold `\`, as on Linux (2026-11-14); non-UTF-8 names stay refused.
+//! Why: the retired grammar banned `\` and broke memoryd WT6, while ~49 merge, store, API
+//! and SDK call sites treat names as UTF-8 text; re-open if: raw Unix byte names are
+//! adopted across Store, API and SDK (P12).
 
 use std::cmp::Ordering;
 
