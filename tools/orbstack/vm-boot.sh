@@ -139,8 +139,9 @@ agent_docker() {
 
 # The shared services (services.compose.yml) are sibling containers of
 # Docker/OrbStack. Forward each to loopback (SERVICE_FORWARDS). On a Linux
-# Docker host (lfs-dev), PROXY_UNIX_SOCK also bridges the host's loopback
-# av-proxy into container loopback without opening a network port.
+# Docker host (lfs-dev), PROXY_UNIX_SOCK and BRIDGE_UNIX_SOCK also bridge the
+# host's loopback av-proxy and lfs-bridge into container loopback without
+# opening a network port.
 services() {
   for forward in ${SERVICE_FORWARDS:-}; do
     port=${forward%%:*}
@@ -150,6 +151,11 @@ services() {
   if [ -n "${PROXY_UNIX_SOCK:-}" ] && [ -n "${PROXY_PORT:-}" ]; then
     if ! pgrep -f "socat TCP-LISTEN:$PROXY_PORT," >/dev/null; then
       socat "TCP-LISTEN:$PROXY_PORT,bind=127.0.0.1,fork,reuseaddr" "UNIX-CONNECT:$PROXY_UNIX_SOCK" >/dev/null 2>&1 &
+    fi
+  fi
+  if [ -n "${BRIDGE_UNIX_SOCK:-}" ] && [ -n "${BRIDGE_PORT:-}" ]; then
+    if ! pgrep -f "socat TCP-LISTEN:$BRIDGE_PORT," >/dev/null; then
+      socat "TCP-LISTEN:$BRIDGE_PORT,bind=127.0.0.1,fork,reuseaddr" "UNIX-CONNECT:$BRIDGE_UNIX_SOCK" >/dev/null 2>&1 &
     fi
   fi
 }

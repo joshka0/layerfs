@@ -47,6 +47,7 @@ case "$name" in
     memory=${LFS_DEV_MEMORY:-20G}
     av_proxy_port=${LFS_DEV_AV_PROXY_PORT:-14392}
     av_control_port=${LFS_DEV_AV_CONTROL_PORT:-14393}
+    bridge_port=${LFS_DEV_BRIDGE_PORT:-47111}
     git_ssh_hosts="github.com gitlab.com"
     sandbox_prefix="layerfs-"
     service_forwards="5432:postgres:5432 6379:redis:6379 9000:rustfs:9000"
@@ -146,8 +147,30 @@ RestartSec=2
 WantedBy=default.target
 EOF
 
+cat > "$unit_dir/${name}-bridge-sock.service" <<EOF
+[Unit]
+Description=lfs-bridge Unix socket bridge for $name
+After=lfs-bridge-tunnel.service
+Requires=lfs-bridge-tunnel.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/socat UNIX-LISTEN:$root/host-run/lfs-bridge.sock,fork,unlink-early,mode=600 TCP:127.0.0.1:$bridge_port
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+EOF
+
 systemctl --user daemon-reload
 systemctl --user enable --now "${name}-av-proxy.service" "${name}-av-sock.service"
+if systemctl --user cat lfs-bridge-tunnel.service >/dev/null 2>&1; then
+  systemctl --user enable --now "${name}-bridge-sock.service"
+else
+  systemctl --user enable "${name}-bridge-sock.service" || true
+  echo "lfs-dev: lfs-bridge-tunnel.service not installed; enabled ${name}-bridge-sock.service" >&2
+fi
 
 # Wait for av-proxy control listener and fetch broker CA.
 ca_pem=""
@@ -189,6 +212,7 @@ docker exec -i "$name" sh -c 'cat > /opt/sfw/dist/sfw.mjs' < "$sfw_package/dist/
 docker exec -i "$name" sh -c 'cat > /opt/sfw/package.json' < "$sfw_package/package.json"
 
 docker exec -i \
+  -e BRIDGE_PORT="$bridge_port" \
   -e GIT_SSH_HOSTS="$git_ssh_hosts" \
   -e SERVICE_FORWARDS="$service_forwards" \
   -e SANDBOX_PREFIX="$sandbox_prefix" \
@@ -204,7 +228,8 @@ chmod 700 "$data/ssh-host-keys" "$data/home"
 
 cat > /etc/lfs-vm/boot.env <<BOOT
 GATEWAY=""
-BRIDGE_PORT=47111
+BRIDGE_PORT=$BRIDGE_PORT
+BRIDGE_UNIX_SOCK=/run/lfs-host/lfs-bridge.sock
 PROXY_IP=127.0.0.1
 PROXY_PORT=14390
 PROXY_UNIX_SOCK=/run/lfs-host/av-proxy.sock
