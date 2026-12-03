@@ -1,7 +1,6 @@
 //! Names with bytes Linux allows (core/docs/issues/backslash-name). On Linux
 //! a missing name stats ENOENT and mkdir creates it, for any bytes but `/`
-//! and NUL. A name with a backslash behaves so
-//! (docs/adr/0006-backslash-in-names.md). A name that is not UTF-8 stays
+//! and NUL. A name with a backslash behaves so. A name that is not UTF-8 stays
 //! outside the canonical name grammar: stat and mkdir refuse it EINVAL
 //! before any engine job. The test also records the mount's count of frames
 //! refused before any engine job, and the grammar's verdict on each name.

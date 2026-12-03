@@ -2,6 +2,9 @@
 # containers on the Docker network `lfs-orb`, with no ports on the Mac.
 # vm-boot.sh forwards each one to the workbench's 127.0.0.1 with socat.
 # lfs-vm.sh starts them; OrbStack restarts them with the workbench.
+# Why: OrbStack network_bridge stays off (turning it on hit `vmnet start timed out`), so
+# *.orb.local and container IPs are unreachable from the Mac; use 127.0.0.1 published ports
+# or lfs-bridge forwards; re-open if: `orbctl config set network_bridge true` works.
 name: lfs-orb-services
 services:
   postgres:

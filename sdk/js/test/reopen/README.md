@@ -51,7 +51,7 @@ falsely.
 | `boot` | `boot.mjs` | `vm-boot.sh apply` after a second restart (F32, F39) |
 | `live` | `live.mjs` | SIGKILL in one container, dead FUSE mounts, running daemons, races (F13, F21-F25, F30, F34, F35) |
 | `races` | `races.mjs` | Listings and status during a restart, failed restarts, failed revives (F41-F44) |
-| `names` | `names.mjs` | Backslash names and non-UTF-8 names (N1-N3, ADR 0006) |
+| `names` | `names.mjs` | Backslash names and non-UTF-8 names (N1-N3) |
 | `lock` | `lock.mjs` | One daemon per Sandbox folder, stop, failed mount (F45-F47) |
 | `holder` | `holder.mjs` | 1000 revives against a held folder (R4-B1) |
 

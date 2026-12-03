@@ -29,8 +29,7 @@
 # its agent harnesses and logins. Recreating the container keeps them;
 # Sandboxes (daemons, Overlays, mounts) start fresh and are reclaimed, unless
 # LFS_SANDBOX_VOLUME names the volume that the replaced container had at
-# /var/lib/layerfs: then vm-boot.sh reopens its Workspaces as after a restart
-# (ADR 0007).
+# /var/lib/layerfs: then vm-boot.sh reopens its Workspaces as after a restart.
 #
 # A shared folder, read-write both ways: $LFS_SHARE (default ~/lfs-share) on
 # the Mac is /share in the VM. Agents can write there, so treat its files as
@@ -45,7 +44,7 @@
 # Each year's summaries folder is its own mount: at a new year, add it and
 # recreate. Removal condition: Foxway summaries move out of summaries/.
 #
-# The memoryd daemon runs in `lfs-orb` (memoryd ADR 0069). It reads these
+# The memoryd daemon runs in `lfs-orb` It reads these
 # Mac folders read-only at their Mac paths, so its folder keys match the
 # Mac's: the transcript roots of ~/.config/memoryd/config.json that have no
 # `host`, the pull mirror ~/.local/share/memoryd/remote, ~/repos, the Herdr
@@ -60,9 +59,10 @@
 # The Obsidian mirror of memoryd writes the vault from `lfs-orb` (topics,
 # sessions, scopes, repos and the index note), so the whole vault is
 # read-write at its Mac path, for every agent: the operator accepted that on
-# 2026-11-23 (ADR 0007). Read-only on top of it: summaries and features
+# 2026-11-23. Read-only on top of it: summaries and features
 # (memoryd reads them), and router and .obsidian (the mirror never writes
 # them). Docker mounts a parent folder before its children, in any flag order.
+# Why: the mirror rejects symlinked vault paths; re-open if: it accepts symlinks.
 #
 # Agents may use DNS and HTTPS to any host, the Agent Vault proxy, the Mac
 # bridge, SSH of github.com and gitlab.com, and in `lfs-orb` the span endpoint
@@ -95,17 +95,17 @@
 # The shared services of services.compose.yml that every agent uses on
 # 127.0.0.1: Postgres, Redis and RustFS. OrbStack runs them as sibling
 # containers on the Docker network `lfs-orb` (services.orb.yml), and socat
-# forwards each port to the workbench's loopback. No Docker runs inside
+# forwards each port to the workbench's loopback. They run beside it, not in
 # `lfs-orb`.
 #
 # sshd takes key logins for `agent` only, on 127.0.0.1:$LFS_VM_SSH_PORT
 # (default 2223) of the Mac. Put public keys in /home/agent/.ssh/authorized_keys;
 # the host keys live on the volume, so they survive a recreate.
 # One connection takes 100 sessions (the sshd default is 10): the Mac's `mem`
-# and `memoryd` run here through one shared connection (memoryd ADR 0069,
-# amendment of 2026-11-11), and each of their calls is a session.
+# and `memoryd` run here through one shared connection,
+# and each of their calls is a session.
 #
-# Agents run their own Docker (ADR 0005): rootless dockerd as `agent`, which
+# Agents run their own Docker: rootless dockerd as `agent`, which
 # vm-boot.sh starts, with its data in the agent home. Its containers see the
 # Workspaces and publish ports on the workbench's loopback, and root in them
 # is uid 501 outside. It needs /dev/net/tun, a writable /proc/sys and the

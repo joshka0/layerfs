@@ -120,10 +120,16 @@ gateway_egress() {
   done
 }
 
-# The agent's rootless Docker (ADR 0005): dockerd as uid 501, its data in the
+# The agent's rootless Docker: dockerd as uid 501, its data in the
 # agent home on lfs-data, its socket in /run/user/501. The data root is the
 # real path: /home/agent is a link, and runc refuses a rootfs path with one. The firewall above
 # applies to it and its containers, as to every process of the agent.
+# Why: rootless dockerd here, not a host Docker socket, because OrbStack's daemon cannot see
+# in-container LayerFS mounts or agent loopback; re-open if: host Docker can bind-mount
+# in-container FUSE paths safely.
+# Why: lasting state lives on the VM volume lfs-data, not a Mac bind mount, because Defender
+# scans every open of a Mac-mounted file (about 248 s vs under 0.2 s for 20k files);
+# re-open if: Defender excludes the workbench paths.
 agent_docker() {
   command -v dockerd-rootless.sh >/dev/null || return 0
   pgrep -u 501 -f rootlesskit >/dev/null && return 0
