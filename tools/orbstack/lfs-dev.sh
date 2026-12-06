@@ -9,7 +9,8 @@
 #     LoadCredentialEncrypted (never writing plaintext tokens to disk) and
 #     --vault-file locked to the workbench's vault, bridged into the container
 #     via a bind-mounted Unix socket directory -> root socat on container
-#     127.0.0.1:14390. Zero network ports exposed for the proxy.
+#     0.250.250.254:14390 (lo gets that address, OrbStack's gateway address on lfs-orb, so
+#     rootless Docker builds reach the proxy as they do there). Zero network ports exposed.
 #   - Parameterized by profile so a strictly separate Foxway-only workbench
 #     (lfs-foxway-dev) can be added later with isolated storage, network, port,
 #     and vault.
@@ -230,7 +231,7 @@ cat > /etc/lfs-vm/boot.env <<BOOT
 GATEWAY=""
 BRIDGE_PORT=$BRIDGE_PORT
 BRIDGE_UNIX_SOCK=/run/lfs-host/lfs-bridge.sock
-PROXY_IP=127.0.0.1
+PROXY_IP=0.250.250.254
 PROXY_PORT=14390
 PROXY_UNIX_SOCK=/run/lfs-host/av-proxy.sock
 GIT_SSH_HOSTS="$GIT_SSH_HOSTS"
@@ -334,14 +335,15 @@ if [ -n "$service_forwards" ]; then
     -f "$root/opt/layerfs/tools/services.dev.yml" up -d --quiet-pull
 fi
 
-"$root/opt/layerfs/tools/lfs-proxy-env.sh" "$name" --vault "$vault" --shim 127.0.0.1:14390 --gateway 127.0.0.1 \
+"$root/opt/layerfs/tools/lfs-proxy-env.sh" "$name" --vault "$vault" --shim 0.250.250.254:14390 --gateway 127.0.0.1 \
   | docker exec -i -u 501:20 "$name" sh -c 'umask 077; mkdir -p /home/agent/.lfs; cat > /home/agent/.lfs/proxy.env'
 
 docker exec -i -u 501:20 "$name" sh -s <<'PROFILE'
 umask 022
 mkdir -p /home/agent/.lfs
 cat > /home/agent/.lfs/profile.sh <<'SH'
-export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"
+# The workbench toolset (lfs-bridge install-vm), at the Mac versions.
+export PATH="$HOME/.local/bin:$HOME/.bun/bin:$HOME/.cargo/bin:$PATH"
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
 export DOCKER_HOST=unix:///run/user/501/docker.sock
 for f in "$HOME/.lfs/proxy.env" "$HOME/.lfs/bridge.env"; do [ ! -f "$f" ] || . "$f"; done
