@@ -71,6 +71,13 @@ try {
   assert.notEqual(bad.res.status, 0, "unknown SHA must fail");
   assert.equal(readFileSync(join(bad.root, "opt/layerfs/tools/vm-boot.sh"), "utf8"), "stale\n");
 
+  // 6. Image builds fetch Hex packages over HTTPS: a build container does not trust the broker CA that
+  // re-signs proxied HTTPS, so Hex hosts go direct like the npm registry (the firewall allows port 443).
+  const env = spawnSync("sh", [join(tools, "lfs-proxy-env.sh"), "lfs-dev", "--vault", "shared"], { encoding: "utf8" });
+  assert.equal(env.status, 0, env.stderr);
+  const noProxy = env.stdout.match(/export NO_PROXY='([^']*)'/)[1].split(",");
+  assert.ok(noProxy.includes(".hex.pm"), "NO_PROXY must list .hex.pm so mix local.hex works in builds");
+
   console.log("lfs-dev-refresh-test: PASS");
 } finally {
   rmSync(work, { recursive: true, force: true });
