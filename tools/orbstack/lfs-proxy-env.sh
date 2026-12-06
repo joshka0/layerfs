@@ -43,8 +43,9 @@ write() {
   # than the broker's rate limit allows every agent together.
   direct="localhost,127.0.0.1"
   [ -z "$gateway" ] || [ "$gateway" = 127.0.0.1 ] || direct="$direct,$gateway"
-  # .hex.pm: image builds run mix local.hex, and a build container does not trust the broker CA.
-  direct="$direct,registry.npmjs.org,.hex.pm,.socket.dev,daily-cloudcode-pa.googleapis.com,aicode.googleapis.com,play.googleapis.com,oauth2.googleapis.com,accounts.google.com"
+  # Hex hosts by name: image builds run mix local.hex, a build container does not trust the broker CA,
+  # and Mix matches no_proxy entries exactly (a leading dot does not work).
+  direct="$direct,registry.npmjs.org,builds.hex.pm,repo.hex.pm,.socket.dev,daily-cloudcode-pa.googleapis.com,aicode.googleapis.com,play.googleapis.com,oauth2.googleapis.com,accounts.google.com"
   printf "export NO_PROXY='%s' no_proxy='%s'\n" "$direct" "$direct"
   printf "export SSL_CERT_FILE=/opt/ca-bundle.pem CURL_CA_BUNDLE=/opt/ca-bundle.pem GIT_SSL_CAINFO=/opt/ca-bundle.pem\n"
   printf "export REQUESTS_CA_BUNDLE=/opt/ca-bundle.pem NODE_EXTRA_CA_CERTS=/opt/agent-vault-ca.pem\n"
