@@ -78,7 +78,7 @@
 # libsecret-1-0 is loaded by npm postinstall steps (uniwind-pro in praze).
 # The base tools line holds what the full node image gave and agents use:
 # Git, SSH, curl and archive tools, and the headers that native npm, Python
-# and Rust builds and mise's source builds link (OpenSSL, libffi, zlib,
+# and Rust builds link (OpenSSL, libffi, zlib,
 # SQLite, libpq, readline, libyaml, bzip2, xz, libxml2, libcurl).
 # The next line holds what the active repos' builds and tests need:
 # procps and build-essential (praze, yada, Rust crates), sqlite3
@@ -323,8 +323,8 @@ SETUP
 docker exec -i -u 501:20 $name sh -s <<'PROFILE'
 umask 022
 cat > /home/agent/.lfs/profile.sh <<'SH'
-# mise shims give each project the tool versions its .tool-versions pins.
-export PATH="$HOME/.local/share/mise/shims:$HOME/.local/bin:$PATH"
+# The workbench toolset (lfs-bridge install-vm), at the Mac versions.
+export PATH="$HOME/.local/bin:$HOME/.bun/bin:$HOME/.cargo/bin:$PATH"
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
 # The agent's own rootless Docker (vm-boot.sh starts it).
 export DOCKER_HOST=unix:///run/user/501/docker.sock

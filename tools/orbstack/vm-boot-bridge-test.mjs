@@ -31,6 +31,17 @@ exit 1
   );
   chmodSync(pgrepStub, 0o755);
 
+  // `ip -4 addr show` prints nothing (no alias yet); `ip addr add` is logged with the socat lines.
+  const ipStub = join(bin, "ip");
+  writeFileSync(
+    ipStub,
+    `#!/bin/sh
+[ "$1 $2" = "addr add" ] && printf 'ip %s\\n' "$*" >> ${JSON.stringify(log)}
+exit 0
+`,
+  );
+  chmodSync(ipStub, 0o755);
+
   const socatStub = join(bin, "socat");
   writeFileSync(
     socatStub,
@@ -55,7 +66,8 @@ printf '%s\\n' "$*" >> ${JSON.stringify(log)}
   return readFileSync(log, "utf8")
     .split("\n")
     .map((line) => line.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .sort(); // the stubs run in the background, so their order is not defined
 }
 
 try {
@@ -103,6 +115,21 @@ try {
   });
   assert.deepEqual(orb, []);
 
+  // 4b. PROXY_IP names the proxy address: lo gets it and socat listens there, so a rootless Docker build
+  // (slirp4netns, host loopback off) reaches the proxy as it does at OrbStack's gateway address on lfs-orb.
+  const aliased = runServices({
+    SERVICE_FORWARDS: "",
+    PROXY_IP: "0.250.250.254",
+    PROXY_PORT: "14390",
+    PROXY_UNIX_SOCK: "/run/lfs-host/av-proxy.sock",
+    BRIDGE_PORT: "47111",
+    BRIDGE_UNIX_SOCK: "",
+  });
+  assert.deepEqual(aliased, [
+    "TCP-LISTEN:14390,bind=0.250.250.254,fork,reuseaddr UNIX-CONNECT:/run/lfs-host/av-proxy.sock",
+    "ip addr add 0.250.250.254/32 dev lo",
+  ]);
+
   // 5. lfs-dev.sh provisions the supervised host Unix-socket bridge unit and boot.env BRIDGE_UNIX_SOCK.
   const lfsDevSrc = readFileSync(lfsDevPath, "utf8");
   assert.match(lfsDevSrc, /\$\{name\}-bridge-sock\.service/, "lfs-dev.sh must install ${name}-bridge-sock.service");
@@ -111,6 +138,8 @@ try {
     /UNIX-LISTEN:\$root\/host-run\/lfs-bridge\.sock,fork,unlink-early,mode=600 TCP:127\.0\.0\.1:\$bridge_port/,
     "lfs-dev.sh must bridge host-run/lfs-bridge.sock to 127.0.0.1:$bridge_port",
   );
+  assert.match(lfsDevSrc, /^PROXY_IP=0\.250\.250\.254$/m, "lfs-dev.sh must give the proxy the address lfs-orb has");
+  assert.match(lfsDevSrc, /--shim 0\.250\.250\.254:14390/, "lfs-dev.sh must write proxy.env with that address");
   assert.match(
     lfsDevSrc,
     /^BRIDGE_UNIX_SOCK=\/run\/lfs-host\/lfs-bridge\.sock$/m,

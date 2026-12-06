@@ -146,7 +146,7 @@ agent_docker() {
 # The shared services (services.compose.yml) are sibling containers of
 # Docker/OrbStack. Forward each to loopback (SERVICE_FORWARDS). On a Linux
 # Docker host (lfs-dev), PROXY_UNIX_SOCK and BRIDGE_UNIX_SOCK also bridge the
-# host's loopback av-proxy and lfs-bridge into container loopback without
+# host's loopback av-proxy (at PROXY_IP) and lfs-bridge (at 127.0.0.1) into the container without
 # opening a network port.
 services() {
   for forward in ${SERVICE_FORWARDS:-}; do
@@ -155,8 +155,16 @@ services() {
     socat "TCP-LISTEN:$port,bind=127.0.0.1,fork,reuseaddr" "TCP:${forward#*:}" >/dev/null 2>&1 &
   done
   if [ -n "${PROXY_UNIX_SOCK:-}" ] && [ -n "${PROXY_PORT:-}" ]; then
-    if ! pgrep -f "socat TCP-LISTEN:$PROXY_PORT," >/dev/null; then
-      socat "TCP-LISTEN:$PROXY_PORT,bind=127.0.0.1,fork,reuseaddr" "UNIX-CONNECT:$PROXY_UNIX_SOCK" >/dev/null 2>&1 &
+    # Why: a build container of the agent's rootless Docker (slirp4netns, host loopback off) reaches
+    # only an address that is not loopback; on lfs-orb that is OrbStack's gateway, so lfs-dev adds the
+    # same address (PROXY_IP) to lo and listens there; re-open if: rootless Docker allows host loopback.
+    proxy_bind=${PROXY_IP:-127.0.0.1}
+    case $proxy_bind in
+      127.*) ;;
+      *) ip -4 addr show dev lo | grep -q "inet $proxy_bind/" || ip addr add "$proxy_bind/32" dev lo ;;
+    esac
+    if ! pgrep -f "socat TCP-LISTEN:$PROXY_PORT,bind=$proxy_bind," >/dev/null; then
+      socat "TCP-LISTEN:$PROXY_PORT,bind=$proxy_bind,fork,reuseaddr" "UNIX-CONNECT:$PROXY_UNIX_SOCK" >/dev/null 2>&1 &
     fi
   fi
   if [ -n "${BRIDGE_UNIX_SOCK:-}" ] && [ -n "${BRIDGE_PORT:-}" ]; then
