@@ -1,6 +1,13 @@
 #!/bin/bash
 # Creates a LayerFS workbench container on a Linux Docker host (dev box, x86_64).
 #   tools/orbstack/lfs-dev.sh <layerfs-tar> [lfs-dev]
+#   tools/orbstack/lfs-dev.sh --refresh-tools <git-sha> [lfs-dev]
+#
+# --refresh-tools updates an existing workbench in place: it recopies the tools directory (the
+# container bind-mounts it) from this checkout at <git-sha>, reapplies the proxy address with
+# lfs-proxy-apply.sh (proxy.env, boot.env, then vm-boot.sh apply, which puts PROXY_IP on lo and
+# starts its listener). It creates, removes and restarts nothing and leaves the data alone; a
+# listener already running (old 127.0.0.1) keeps running. Safe to run again.
 #
 # Mirrors tools/orbstack/lfs-vm.sh (OrbStack on Mac), adapted for x86_64 Linux:
 #   - Persistent Stores, agent-home, Sandbox overlays, and sibling service data
@@ -16,12 +23,22 @@
 #     and vault.
 set -euo pipefail
 
-usage() { echo "usage: $0 <layerfs-x86_64.tar> [lfs-dev]" >&2; exit 64; }
-[ "$#" -ge 1 ] && [ "$#" -le 2 ] || usage
+usage() { echo "usage: $0 <layerfs-x86_64.tar> [lfs-dev] | $0 --refresh-tools <git-sha> [lfs-dev]" >&2; exit 64; }
+[ "$#" -ge 1 ] && [ "$#" -le 3 ] || usage
 
-bundle_tar=$(realpath "$1")
-name=${2:-lfs-dev}
-[ -f "$bundle_tar" ] || { echo "lfs-dev: missing bundle tar $bundle_tar" >&2; exit 66; }
+# The files the container reads from its tools directory.
+tool_files="lfs.mjs vm-boot.sh git-install.sh lfs-proxy-env.sh seccomp.json services.compose.yml services.dev.yml"
+if [ "$1" = --refresh-tools ]; then
+  [ "$#" -ge 2 ] || usage
+  refresh_sha=$2
+  name=${3:-lfs-dev}
+else
+  [ "$#" -le 2 ] || usage
+  refresh_sha=
+  bundle_tar=$(realpath "$1")
+  name=${2:-lfs-dev}
+  [ -f "$bundle_tar" ] || { echo "lfs-dev: missing bundle tar $bundle_tar" >&2; exit 66; }
+fi
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 arch=$(uname -m)
@@ -57,6 +74,30 @@ case "$name" in
     echo "lfs-dev: unknown workbench profile '$name' (expected lfs-dev)" >&2
     exit 64 ;;
 esac
+
+if [ -n "$refresh_sha" ]; then
+  # Host docker must not inherit an agent's proxy settings.
+  unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy NO_PROXY no_proxy ALL_PROXY all_proxy
+  docker container inspect "$name" >/dev/null 2>&1 \
+    || { echo "lfs-dev: no container $name to refresh; --refresh-tools never creates one" >&2; exit 1; }
+  prefix=$(git -C "$here" rev-parse --show-prefix)
+  commit=$(git -C "$here" rev-parse --verify --quiet "$refresh_sha^{commit}") \
+    || { echo "lfs-dev: unknown commit $refresh_sha in this checkout" >&2; exit 66; }
+  stage=$(mktemp -d)
+  trap 'rm -rf "$stage"' EXIT
+  # From the top level: archive run inside a subfolder keeps only that folder's own pathspec.
+  git -C "$(git -C "$here" rev-parse --show-toplevel)" archive "$commit:${prefix%/}" | tar -x -C "$stage"
+  for f in $tool_files lfs-proxy-apply.sh; do
+    [ -f "$stage/$f" ] || { echo "lfs-dev: $f is missing at $commit" >&2; exit 66; }
+  done
+  # Copy file by file into the existing directory: the container's bind mount follows the directory.
+  for f in $tool_files; do cp -f "$stage/$f" "$root/opt/layerfs/tools/$f"; done
+  chmod 755 "$root/opt/layerfs/tools/vm-boot.sh" "$root/opt/layerfs/tools/git-install.sh" "$root/opt/layerfs/tools/lfs-proxy-env.sh"
+  # The extracted copy applies the proxy, so the whole refresh comes from the one commit.
+  "$stage/lfs-proxy-apply.sh" "$name" --vault "$(cat "$root/vault-name" 2>/dev/null || echo "$vault")" --shim 0.250.250.254:14390
+  echo "lfs-dev: refreshed tools of $name from $commit"
+  exit 0
+fi
 
 broker_url=${AGENT_VAULT_ADDR:-http://ubuntu-8gb-hel1-1.tailbf79e9.ts.net:14321}
 broker_host=${broker_url#http://}; broker_host=${broker_host%%:*}
@@ -100,7 +141,7 @@ chmod 600 "$root/vault-name"
 stage=$(mktemp -d "$root/opt/.layerfs.XXXXXX")
 tar -xf "$bundle_tar" -C "$stage"
 mkdir -p "$stage/tools" "$stage/sdk"
-for f in lfs.mjs vm-boot.sh git-install.sh lfs-proxy-env.sh seccomp.json services.compose.yml services.dev.yml; do
+for f in $tool_files; do
   cp -f "$here/$f" "$stage/tools/$f"
 done
 if [ -d "$here/../../sdk/js/operator" ]; then
