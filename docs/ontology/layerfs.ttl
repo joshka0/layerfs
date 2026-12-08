@@ -1,0 +1,248 @@
+@prefix lf:      <https://layerfs.fleet-memory.local/ontology#> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix skos:    <http://www.w3.org/2004/02/skos/core#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix vann:    <http://purl.org/vocab/vann/> .
+@prefix schema:  <https://schema.org/> .
+
+<https://layerfs.fleet-memory.local/ontology> a owl:Ontology ;
+  dcterms:title "LayerFS Domain Vocabulary & Invariants" ;
+  dcterms:description "Core durable Store, single-writer publication lane, canonical CAS/CDC objects, LayerStack/Branch/Commit lineage, .lww merge rules and conflicts, ephemeral Workspace overlays, FUSE sessions, Sandboxes, direct JS SDK, Quint reopen proofs, and workbench invariants in LayerFS." ;
+  owl:versionInfo "0.1.0" ;
+  dcterms:modified "2026-12-08"^^xsd:date ;
+  dcterms:creator <https://layerfs.fleet-memory.local/actors/fleet-maintainers> ;
+  vann:preferredNamespaceUri "https://layerfs.fleet-memory.local/ontology#" ;
+  vann:preferredNamespacePrefix "lf" ;
+  dcterms:source "layerfs@3f66ece51a95f332da64cf157efc540e44bbcb43" .
+
+<https://layerfs.fleet-memory.local/actors/fleet-maintainers>
+  schema:name "Fleet Maintainers" .
+
+lf:namingTrap a owl:AnnotationProperty ;
+  rdfs:label "Naming Trap" .
+
+lf:rustSource a owl:AnnotationProperty ;
+  rdfs:label "Rust Source" .
+
+lf:jsSource a owl:AnnotationProperty ;
+  rdfs:label "JavaScript Source" .
+
+lf:sqlTable a owl:AnnotationProperty ;
+  rdfs:label "SQL Table" .
+
+lf:shellSource a owl:AnnotationProperty ;
+  rdfs:label "Shell Source" .
+
+lf:quintSource a owl:AnnotationProperty ;
+  rdfs:label "Quint Source" .
+
+# ---------------------------------------------------------------------------
+# Classes
+# ---------------------------------------------------------------------------
+
+lf:LayerFsConcept a owl:Class ;
+  rdfs:label "LayerFS Concept" ;
+  skos:definition "Root class for durable Store, canonical content, history lineage, merge rules, ephemeral Workspace overlays, FUSE/Sandbox runtimes, SDK, and workbench primitives in LayerFS." ;
+  dcterms:source "README.md" .
+
+lf:GlobalStore a owl:Class ;
+  rdfs:label "Global SQLite Store" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Single SQLite database file (`global/store.sqlite`) holding every Branch, Commit, Layer, LayerStack, and packed content-addressed object for a project, opened directly in-process by Linux daemons and the SDK. Trap: Disposable / WAL / `synchronous=OFF` is the ONLY permitted Store profile (Durable is disabled indefinitely); never shard the Store, add a second database, or revive retired `layerfs-server`." ;
+  lf:namingTrap "A live daemon keeps the shared Store open across Saves and Commits (`Save::finish()` finishes objects while open); `Handles::seal()` is exclusively for Project Init and offline handoff, never per file or per Commit." ;
+  lf:sqlTable "store_policy" ;
+  lf:rustSource "core/crates/layerfs-persistence/src/backend/sqlite/profile.rs" ;
+  dcterms:source "core/crates/layerfs-persistence/src/backend/sqlite/profile.rs" .
+
+lf:PublicationLane a owl:Class ;
+  rdfs:label "Single-Writer Publication Lane" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Store write-serialization stack combining SQLite WAL, Linux cross-process directory lock, in-process writer admission queue, and atomic head-check/merge/publish step. Trap: `busy_timeout` is `0` with NO automatic retry or busy handler; heavy construction, encoding, and compression must run before the lane, and tree-sized or history-sized work inside the lane is a defect." ;
+  lf:namingTrap "Never propose sharding, `BEGIN CONCURRENT`, or per-Branch writers to raise throughput; optimize uncontended Commit latency and shrink lane hold time while keeping one attempt per operation with exact failure custody." ;
+  lf:rustSource "core/crates/layerfs-persistence/src/backend/sqlite/writer_admission.rs" ;
+  dcterms:source "core/crates/layerfs-persistence/src/backend/sqlite/writer_admission.rs" .
+
+lf:CanonicalObject a owl:Class ;
+  rdfs:label "Canonical Content Object" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Immutable content-addressed whole file (<128 KiB), CDC chunk (8/16/32 KiB), extent/inode/directory/attribute leaf or branch, symlink, or root stored once in `pack` rows and indexed by `object_location`. Trap: `pack` update/delete triggers refuse mutation, object IDs hash canonical bytes independently of zstd/delta encoding, and LayerFS captures `.git`, ignored files, and dependencies without `.gitignore` filtering." ;
+  lf:namingTrap "Namespace Init and Workspace Commit MUST reuse the shared Content, Storage, and Persistence libraries (`LAYERFS_CONSTRUCTION_WORKERS=1` for Commit/capture); never introduce a second object encoder or route Commit through host Init." ;
+  lf:sqlTable "pack" ;
+  lf:rustSource "core/crates/layerfs-content/src/lib.rs" ;
+  dcterms:source "core/crates/layerfs-content/src/lib.rs" .
+
+lf:LayerStack a owl:Class ;
+  rdfs:label "LayerStack" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Named linear sequence of immutable published `Layer` snapshots (`main` view) stored in `layer_stack` as the durable project entity. Trap: project-facing UIs may label a LayerStack a 'project', but the durable entity is the LayerStack; `main` changes ONLY through `branch.publish`, never through direct `fs.*` writes." ;
+  lf:namingTrap "Publishing a Branch to `main` adds an immutable Layer reusing existing roots zero-copy; `branch.publish` replaces `main`'s view without performing a three-way merge." ;
+  lf:sqlTable "layer_stack" ;
+  lf:rustSource "core/crates/layerfs-history/src/contract/records.rs" ;
+  dcterms:source "core/crates/layerfs-history/src/contract/records.rs" .
+
+lf:Branch a owl:Class ;
+  rdfs:label "Branch" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Named writable line of `Commit` snapshots in `branch`, forked zero-copy from `main`, another Branch, a Commit, or a Layer. Trap: `fs.*` writes refuse with `HeadMoved` or `Conflict` when a concurrent publication overlaps incompatibly, and LayerFS forbids silent retry or failed-operation replay." ;
+  lf:namingTrap "A ref argument accepts `main`, a Branch name, a Commit ID, or a Layer ID, but only writable Branches accept `fs.*` write calls or `workspace.mount`." ;
+  lf:sqlTable "branch" ;
+  lf:rustSource "core/crates/layerfs-history/src/lib.rs" ;
+  dcterms:source "core/crates/layerfs-history/src/lib.rs" .
+
+lf:Commit a owl:Class ;
+  rdfs:label "Commit" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Immutable Branch snapshot (`layerfs/commit/v3` in `\"commit\"`) whose identity includes the commit message while timestamps, byte counters, and LWW resolution details sit outside identity. Trap: unchanged state (`UpToDate`) creates no Commit solely for a message, and `workspace.commit(ws, msg, true)` (`force`) works only BEFORE a conflict is written into the Workspace." ;
+  lf:namingTrap "Commit captures the entire locally published Workspace frontier across all processes regardless of Exec registration; never filter captured filesystem changes by Exec completion." ;
+  lf:sqlTable "commit" ;
+  lf:rustSource "core/crates/layerfs-daemon/src/control/operations.rs" ;
+  dcterms:source "core/crates/layerfs-daemon/src/control/operations.rs" .
+
+lf:LwwRule a owl:Class ;
+  rdfs:label "Last-Writer-Wins Rule (/.lww)" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Root `/.lww` merge-rule file using `.gitignore` syntax plus `%include` (max 16 files) that resolves concurrent changes to matched generated files by newer mtime (tie goes to ours) during Commit merge and Branch merge. Trap: `/.lww` changes ONLY how matched paths merge, NEVER whether LayerFS stores or commits them; only root `/.lww` is read (subfolder `.gitignore` files count only via `%include`), and `fs.*` writes never consult `/.lww`." ;
+  lf:namingTrap "Never add hand-written source files to `/.lww` because last-writer-wins silently drops the older side's edit; for `branch.merge(a, b, name)`, only `a`'s committed `/.lww` is read." ;
+  lf:rustSource "core/crates/layerfs-content/src/merge/lww.rs" ;
+  dcterms:source "core/crates/layerfs-content/src/merge/lww.rs" .
+
+lf:MergeConflict a owl:Class ;
+  rdfs:label "Merge Conflict" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Typed `Conflict` refusal emitted on overlapping modifications during `workspace.commit` or `branch.merge(a, b, name)`. Trap: a Commit conflict writes conflict markers into the live Workspace and advances its base to the new head (mounting again opens a fresh Workspace without markers, and remaining markers block subsequent commits even with `force`), whereas `branch.merge` leaves both Branches unchanged and offers no `force`." ;
+  lf:namingTrap "To resolve a `branch.merge` conflict on source lines, write the reviewed combined file identically on working forks of BOTH Branches before merging again, or one side's hunk still conflicts." ;
+  lf:rustSource "core/crates/layerfs-content/src/merge/decide.rs" ;
+  dcterms:source "core/crates/layerfs-content/src/merge/decide.rs" .
+
+lf:Workspace a owl:Class ;
+  rdfs:label "Ephemeral Workspace" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Ephemeral mutable filesystem view (`{ sandbox, path }`, `/workspaces/1`, ...) binding an immutable committed root with zero whole-tree copy or dependency reinstall. Trap: ordinary Bash exit does NOT trigger Commit or unmount, `workspace.unmount` NEVER commits implicitly (clean unmount refuses dirty state unless `discard=true`), and running `du` over `/var/lib/layerfs` crosses FUSE mounts unless `-x` is passed." ;
+  lf:namingTrap "Filesystem access inside a Workspace does not require `workspace.exec`; any process with mount permission shares the same Workspace view, and `unmount` deletes only the local overlay, never Store history." ;
+  lf:rustSource "core/crates/layerfs-workspace/src/lib.rs" ;
+  dcterms:source "core/crates/layerfs-workspace/src/lib.rs" .
+
+lf:WorkspaceOverlay a owl:Class ;
+  rdfs:label "Workspace Overlay Database" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Per-Workspace local SQLite file (`MEMORY` / `synchronous=OFF` / `EXCLUSIVE`), copied from an empty template at mount and deleted at terminal unmount, storing `directory_entry`, payload, and `operation_record` state. Trap: since schema 34 (#321) Workspaces share NO overlay connection, writer, or shared memory budget; hold the per-Workspace lock only for one short atomic job (never across Store I/O, Exec, or Commit) and never `fsync` disposable backing." ;
+  lf:namingTrap "Schema 37 (#320) removed accounting triggers, Workspace SQL rows, and caller-minted leases: open-file/directory/kernel-reference state lives in daemon memory while cleanup debt remains SQL-backed." ;
+  lf:sqlTable "directory_entry" ;
+  lf:rustSource "core/crates/layerfs-overlay/src/database/profile.rs" ;
+  dcterms:source "core/crates/layerfs-overlay/src/database/profile.rs" .
+
+lf:FuseSession a owl:Class ;
+  rdfs:label "Native FUSE Session" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Linux FUSE mount and fixed shared request dispatcher (`layerfs-fuse` over owner-patched `fuser 0.18.0`) serving ordinary reads, mutations, and directories with kernel writeback disabled. Trap: `ForceUnmount` is refused whenever no abort control is bound (including current Sandbox topology) and stopping after an effect ends `Retained` with no rollback; cold-read failures return `EIO` to that request while keeping the mount serving." ;
+  lf:namingTrap "Do not patch or vendor other third-party crates: only the owner-authorized `fuser 0.18.0` timestamp, receive-loop, and receive-buffer patch under `core/vendor/fuser-0.18.0` is permitted." ;
+  lf:rustSource "core/crates/layerfs-fuse/src/session/mod.rs" ;
+  dcterms:source "core/crates/layerfs-fuse/src/session/mod.rs" .
+
+lf:Sandbox a owl:Class ;
+  rdfs:label "Execution Sandbox" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Numbered execution container (`<prefix><project>-<n>`, up to 16 Workspaces each) running one `layerfs-daemon` mounted on the project's Store volume, communicating over a Noise-authenticated control channel and self-exiting after 2 minutes idle. Trap: the filesystem daemon supervises NO commands (Sandbox or an external executor owns process launch, streams, and cancellation), a removed/stopped container raises `NoSuchSandbox`, and `status` racing a restart must report busy/starting rather than `NoSuchSandbox`." ;
+  lf:namingTrap "Each Sandbox keeps the immutable `sha256:...` image it started with for its entire life, and open control connections alone do not prevent the 2-minute idle self-exit when zero Workspaces and calls remain." ;
+  lf:rustSource "core/crates/layerfs-sandbox/src/lib.rs" ;
+  dcterms:source "core/crates/layerfs-sandbox/src/lib.rs" .
+
+lf:DirectStoreSdk a owl:Class ;
+  rdfs:label "Direct-Store JavaScript SDK" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "JavaScript SDK (`@layerfs/sdk`, napi-rs native addon) exposing 29 positional methods across `project`, `fs`, `branch`, and `workspace`. Trap: Store calls (`fs`, `branch`, `project.list_branches`) open `storePath` IN-PROCESS on Linux local filesystems ONLY (else fail `Unsupported` with no daemon fallback), except `dsh-layerfs` Live on macOS via its loopback secret-guarded Linux worker; every grouped method takes positional args, never an options object." ;
+  lf:namingTrap "The SDK has no `project.remove` method (re-initializing requires removing Sandboxes and deleting `LAYERFS_HOME/<name>/`), and `fs.read` caps each call at 2000 lines or 48 KiB so large files require windowed reads." ;
+  lf:jsSource "sdk/js/src/client.js" ;
+  dcterms:source "sdk/js/src/client.js" .
+
+lf:SandboxReopenModel a owl:Class ;
+  rdfs:label "Sandbox Reopen Formal Model" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Formal Quint specification and deterministic replay suite (`quint/sandbox-reopen`) checking Sandbox reopen, missing-overlay refusal, restart status races, and failed-revive fallback invariants. Trap: reopening validates full container ID, deployment, volume, topology, loopback endpoint, Noise peer, and saved daemon incarnation; an interrupted create leaves `create.intent` so later starts return `Unknown` until manual cleanup." ;
+  lf:namingTrap "Never skip missing-overlay answers or silently replay uncertain operations on reopen; a mount after a failed revive succeeds in another Sandbox and explicitly names the failed target in `revived`." ;
+  lf:quintSource "quint/sandbox-reopen/sandbox_reopen.qnt" ;
+  dcterms:source "quint/sandbox-reopen/sandbox_reopen.qnt" .
+
+lf:OrbWorkbench a owl:Class ;
+  rdfs:label "Linux Container Workbench" ;
+  rdfs:subClassOf lf:LayerFsConcept ;
+  skos:definition "Containerized Linux workbench tooling (`tools/orbstack/lfs-vm.sh`, `lfs-dev.sh`, `lfs-proxy-env.sh`, `lfs.mjs`) running LayerFS Stores, FUSE Workspaces, `lfs-bridge`, and proxy configuration on OrbStack or Linux dev hosts. Trap: `proxy.env` must list exact Hex hostnames in `no_proxy` because Elixir Mix matches `no_proxy` literally; retired v0.1.6 root `crates/`, `tools/preflight.sh`, and `dsh-layerfs-demo` must never be restored, and `benchmark/fs-bench-pro` is frozen broken." ;
+  lf:namingTrap "Active product crates live exclusively in `core/Cargo.toml` (cluster one + cluster two); never revive the seven R7-retired `*-legacy` / `layerfs-server` crates, and keep every commit's production LOC delta from `tools/production_loc.py`." ;
+  lf:shellSource "tools/orbstack/lfs-vm.sh" ;
+  dcterms:source "tools/orbstack/lfs-vm.sh" .
+
+# ---------------------------------------------------------------------------
+# Properties
+# ---------------------------------------------------------------------------
+
+lf:serializedBy a owl:ObjectProperty ;
+  rdfs:label "serialized by" ;
+  rdfs:domain lf:GlobalStore ;
+  rdfs:range lf:PublicationLane ;
+  skos:definition "Links the global SQLite Store to the single-writer lock, admission queue, and atomic publication lane guarding all Store mutations." ;
+  dcterms:source "core/crates/layerfs-persistence/src/backend/sqlite/writer_admission.rs" .
+
+lf:storesObject a owl:ObjectProperty ;
+  rdfs:label "stores object" ;
+  rdfs:domain lf:GlobalStore ;
+  rdfs:range lf:CanonicalObject ;
+  skos:definition "Links the global SQLite Store to the immutable content-addressed objects deduplicated and packed inside it." ;
+  dcterms:source "core/crates/layerfs-content/src/lib.rs" .
+
+lf:containsBranch a owl:ObjectProperty ;
+  rdfs:label "contains branch" ;
+  rdfs:domain lf:LayerStack ;
+  rdfs:range lf:Branch ;
+  skos:definition "Links a durable LayerStack to a writable Branch lineage rooted in one of its published Layers." ;
+  dcterms:source "core/crates/layerfs-history/src/contract/records.rs" .
+
+lf:publishesCommit a owl:ObjectProperty ;
+  rdfs:label "publishes commit" ;
+  rdfs:domain [ a owl:Class ; owl:unionOf ( lf:Workspace lf:DirectStoreSdk ) ] ;
+  rdfs:range lf:Commit ;
+  skos:definition "Links a mounted Workspace or in-process SDK write operation to the immutable Commit snapshot it publishes onto a Branch." ;
+  dcterms:source "core/crates/layerfs-daemon/src/control/operations.rs" .
+
+lf:governedByLww a owl:ObjectProperty ;
+  rdfs:label "governed by LWW rule" ;
+  rdfs:domain lf:MergeConflict ;
+  rdfs:range lf:LwwRule ;
+  skos:definition "Links a Commit or Branch merge conflict evaluation to the root `/.lww` rule set that resolves matched paths by newer modification time." ;
+  dcterms:source "core/crates/layerfs-content/src/merge/lww.rs" .
+
+lf:backedByOverlay a owl:ObjectProperty ;
+  rdfs:label "backed by overlay" ;
+  rdfs:domain lf:Workspace ;
+  rdfs:range lf:WorkspaceOverlay ;
+  skos:definition "Links a mounted Workspace to its private disposable SQLite overlay database." ;
+  dcterms:source "core/crates/layerfs-overlay/src/database/profile.rs" .
+
+lf:servedByFuse a owl:ObjectProperty ;
+  rdfs:label "served by FUSE session" ;
+  rdfs:domain lf:Workspace ;
+  rdfs:range lf:FuseSession ;
+  skos:definition "Links a mounted Workspace to the native Linux FUSE session exposing its merged tree to processes." ;
+  dcterms:source "core/crates/layerfs-fuse/src/session/mod.rs" .
+
+lf:hostedInSandbox a owl:ObjectProperty ;
+  rdfs:label "hosted in sandbox" ;
+  rdfs:domain lf:Workspace ;
+  rdfs:range lf:Sandbox ;
+  skos:definition "Links a mounted Workspace to the numbered Sandbox container running its `layerfs-daemon`." ;
+  dcterms:source "core/crates/layerfs-sandbox/src/lib.rs" .
+
+lf:conflictKind a owl:DatatypeProperty ;
+  rdfs:label "conflict kind" ;
+  rdfs:domain lf:MergeConflict ;
+  rdfs:range [ a rdfs:Datatype ; owl:oneOf ( "content" "add/add" "modify/delete" "delete/modify" "binary" "mode" "type" ) ] ;
+  skos:definition "Canonical conflict classification literal emitted in `Conflict.detail.conflicts[].kind`." ;
+  dcterms:source "core/crates/layerfs-content/src/merge/decide.rs" .
+
+lf:verifiedAtSha a owl:AnnotationProperty ;
+  rdfs:label "Verified At Commit SHA" .
+
+lf:sourceMemo a owl:AnnotationProperty ;
+  rdfs:label "Grounding Memo Address" .
