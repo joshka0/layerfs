@@ -119,6 +119,8 @@ bundle=${1:?usage: lfs-vm.sh <bundle-dir>}
 sfw_package=$(dirname "$(dirname "$(readlink -f "$(whence -p sfw)")")")
 name=${2:-lfs-orb}
 vault=${LFS_VAULT:-$HOME/vaults/fleet-memory}
+share=${LFS_SHARE:-$HOME/lfs-share}
+mkdir -p "$share"
 year=$(date +%Y)
 # OrbStack's VM has 16 GB unless its memory_mib setting says otherwise.
 case $name in
@@ -128,9 +130,7 @@ case $name in
     git_ssh_hosts="github.com gitlab.com" sandbox_prefix=layerfs-
     service_forwards="5432:postgres:5432 6379:redis:6379 9000:rustfs:9000"
     mkdir -p "$vault/summaries/$year"
-    share=${LFS_SHARE:-$HOME/lfs-share}
-    mkdir -p "$share"
-    vault_mounts=(-v "$share":/share -v "$vault/features":/vaults/fleet-memory/features -v "$vault/diagrams":/vaults/fleet-memory/diagrams
+    vault_mounts=(-v "$vault/features":/vaults/fleet-memory/features -v "$vault/diagrams":/vaults/fleet-memory/diagrams
       -v "$vault/summaries/$year":"/vaults/fleet-memory/summaries/$year"
       -v "$vault/router":/vaults/fleet-memory/router:ro)
     memoryd_config=${MEMORYD_CONFIG:-$HOME/.config/memoryd/config.json}
@@ -199,7 +199,7 @@ flags=(--device /dev/fuse --device /dev/net/tun --security-opt systempaths=uncon
 docker run -d --init --name $name --cpus 10 --memory $memory --cap-add CAP_SYS_ADMIN --cap-add CAP_NET_ADMIN --cap-add CAP_SYS_PTRACE \
   $flags -p "127.0.0.1:$ssh_port:22" -v $volume:/var/lib/layerfs-data \
   -v "$bundle":/opt/layerfs/bundle:ro -v "$repo/sdk/js":/opt/layerfs/sdk:ro \
-  -v "$repo/tools/orbstack":/opt/layerfs/tools:ro $vault_mounts $memoryd_mounts \
+  -v "$repo/tools/orbstack":/opt/layerfs/tools:ro -v "$share":/share $vault_mounts $memoryd_mounts \
   node:24-bookworm-slim /opt/layerfs/tools/vm-boot.sh run
 
 # The Agent Vault broker CA: the broker intercepts TLS in each tunnel.
