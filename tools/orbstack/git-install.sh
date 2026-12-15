@@ -22,7 +22,8 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
 if [ ! -f "$cache" ]; then
-  curl -fsSL -o "$work/git.tar.xz" "https://mirrors.edge.kernel.org/pub/software/scm/git/git-$version.tar.xz"
+  # Why: mirrors.edge.kernel.org stopped serving the git releases (404, 2026-12-15); the sha256 pin below checks the file.
+  curl -fsSL -o "$work/git.tar.xz" "https://cdn.kernel.org/pub/software/scm/git/git-$version.tar.xz"
   echo "$sha256  $work/git.tar.xz" | sha256sum -c - >/dev/null
   mkdir "$work/src"
   tar -xJf "$work/git.tar.xz" -C "$work/src" --strip-components=1 --no-same-owner
